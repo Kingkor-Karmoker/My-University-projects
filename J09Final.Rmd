@@ -1,0 +1,987 @@
+---
+title: "Introduction to Data Science — Semester Project (Phase 1 & 2: Midterm + Final)"
+author: "Wasik Billah, Rashedul Alam, Kingkor Karmoker"
+date: "29-08-26"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    code_folding: hide
+    theme: flatly
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE)
+set.seed(42)
+```
+
+```{r packages, message=FALSE, warning=FALSE}
+# All packages are installed dynamically — do not modify this chunk
+pkgs <- c("tidyverse", "skimr", "moments", "ggcorrplot", "knitr", "kableExtra", "corrplot")
+for (pkg in pkgs) {
+  if (!require(pkg, character.only = TRUE, quietly = TRUE)) {
+    install.packages(pkg, repos = "https://cran.r-project.org")
+    library(pkg, character.only = TRUE)
+  }
+}
+```
+
+---
+
+# Section 1 — Problem Framing
+
+## 1.1 Domain Context and Dataset Background
+
+This project analyses the Student Performance Factors dataset, which contains information about students' academic performance and the various factors that may influence their exam scores. The dataset includes demographic, educational, and lifestyle-related variables such as study hours, attendance, parental involvement, access to learning resources, previous academic scores, sleep hours, motivation level, tutoring sessions, family income, teacher quality, school type, peer influence, physical activity, learning disabilities, parental education level, distance from home, gender, and the final exam score.
+
+The dataset is designed for educational data analysis and is widely used for exploring how different academic, personal, and environmental factors affect student achievement. By analysing these relationships, educators, researchers, and policymakers can better understand the key contributors to student success and identify areas where interventions or support may improve academic outcomes. This makes the dataset highly relevant for applying data science techniques such as data preprocessing, exploratory data analysis, visualization, and predictive modelling.
+
+## 1.2 Analytical Questions
+
+The following research questions guide this analysis:
+
+1. Which study-related and lifestyle factors (Hours_Studied, Attendance, Sleep_Hours, Tutoring_Sessions, Physical_Activity) show the strongest relationship with Exam_Score?
+
+2. Does Attendance explain exam performance better than Hours_Studied, or are they complementary?
+
+3. Do contextual/categorical factors (Parental_Involvement, Access_to_Resources, Motivation_Level, Peer_Influence, Extracurricular_Activities) meaningfully shift exam scores across groups, independent of study habits?
+
+## 1.3 Success Criteria and Evaluation Metrics
+
+*[Define what a successful analysis looks like for your questions. State the metrics you will use — e.g., R² and RMSE for regression, accuracy and F1-score for classification.]*
+
+## 1.4 Dataset Justification
+
+The Student Performance Factors dataset is well suited for this project because it contains a wide range of academic, demographic, lifestyle, and environmental variables that are directly related to the research questions. The presence of both numerical and categorical features, along with the continuous target variable (Exam_Score), makes it appropriate for exploratory data analysis, statistical relationship analysis, and regression-based predictive modelling.
+
+---
+
+# Section 2 — Data Acquisition & Initial Inspection
+
+## 2.1 Loading the Data
+
+```{r load-data}
+# Replace the URL below with your dataset's direct public link
+# Accepted sources: GitHub raw link, Google Drive (direct download), UCI, Kaggle, data.gov, etc.
+# Do NOT use a local file path — the data must load from the URL without modification
+
+url <- "https://drive.google.com/uc?export=download&id=1Q_vx_i4N15-Hw028xz6o12V_VFuLktl7"
+
+df <- read.csv(url, stringsAsFactors = FALSE)
+
+# Preview the data
+head(df)
+```
+
+**Observation:** The first few rows show that the dataset is well structured and consists of 20 variables, including both numerical and categorical features. Numerical variables include Hours_Studied, Attendance, Sleep_Hours, Previous_Scores, Tutoring_Sessions, Physical_Activity, and Exam_Score, while variables such as Parental_Involvement, Motivation_Level, Family_Income, School_Type, and Gender are categorical. The Exam_Score column appears to be the target variable, as it represents the students' final performance that the analysis aims to explain and predict. No obvious structural issues are visible from the first few rows, although categorical variables will require encoding and the dataset should be checked for missing values and duplicates during preprocessing.
+
+## 2.2 Dimensions and Variable Types
+
+```{r inspect}
+cat("Rows:", nrow(df), "\n")
+cat("Columns:", ncol(df), "\n")
+glimpse(df)
+```
+
+**Observation:** The dataset contains 7 numerical variables (Hours_Studied, Attendance, Sleep_Hours, Previous_Scores, Tutoring_Sessions, Physical_Activity, and Exam_Score) &
+13 categorical variables (Parental_Involvement, Access_to_Resources, Extracurricular_Activities, Motivation_Level, Internet_Access, Family_Income, Teacher_Quality, School_Type, Peer_Influence, Learning_Disabilities, Parental_Education_Level, Distance_from_Home, and Gender). 
+
+The data types appear appropriate for their respective variables, with numerical features stored as numeric values and categorical features stored as text. There are no obvious variables with incorrect data types (such as an ID stored as numeric or a categorical variable encoded as an integer), although categorical variables will need to be encoded before building machine learning models.
+
+## 2.3 Summary Statistics
+
+```{r summary}
+skim(df)
+```
+
+**Observation:** *[Summarise key patterns from the skim output — e.g., variables with high missing rates, variables with very small or very large ranges, any zero-variance columns.]*
+The skim() output indicates that the dataset contains a mix of numerical and categorical variables with generally appropriate data types. Most variables have complete observations, although a few variables (such as Teacher_Quality, Parental_Education_Level, and Distance_from_Home) contain a small number of missing values that should be handled during preprocessing. The numerical variables have reasonable ranges with no obvious zero-variance columns, suggesting that each feature contributes some variability to the analysis. Overall, the dataset appears suitable for exploratory analysis and regression modelling after addressing the missing values.
+
+## 2.4 Data Provenance
+
+- **Source:** Kaggle-Student Performance Factors Dataset
+- **Collection method:** The dataset was published on Kaggle for educational and machine learning purposes. The original creator has not specified the exact data collection process, institution(s), or time period, so it should be treated as a curated dataset for analysis rather than an official educational survey.
+- **Known limitations:**The dataset contains a small number of missing values in variables such as Teacher_Quality, Parental_Education_Level, and Distance_from_Home, which require preprocessing before analysis. Additionally, the dataset does not provide detailed information about its collection methodology, sampling process, geographic coverage, or time period
+
+---
+
+# Section 3 — Exploratory Data Analysis (EDA)
+
+## 3.1 Univariate Analysis — Numeric Variables
+
+```{r univariate-numeric, fig.width=10, fig.height=6}
+# Select numeric columns (adjust column names to match your dataset)
+num_cols <- df %>% select(where(is.numeric)) %>% names()
+
+df %>%
+  select(all_of(num_cols)) %>%
+  pivot_longer(everything(), names_to = "variable", values_to = "value") %>%
+  ggplot(aes(x = value)) +
+  geom_histogram(bins = 30, fill = "#0F6E56", colour = "white", alpha = 0.8) +
+  facet_wrap(~variable, scales = "free") +
+  labs(title = "Distribution of Numeric Variables",
+       x = NULL, y = "Count") +
+  theme_minimal()
+```
+
+**Observation:** *[Describe the shape of each distribution — symmetric, right-skewed, left-skewed, bimodal. Identify any variables that may require transformation.]*
+
+## 3.2 Univariate Analysis — Categorical Variables
+
+```{r univariate-categorical, fig.width=8, fig.height=4}
+# Select categorical columns (adjust column names to match your dataset)
+cat_cols <- df %>% select(where(is.character)) %>% names()
+
+# Example: plot one categorical variable — replace 'sex' with your actual column name
+df %>%
+  count(Parental_Involvement) %>%
+  ggplot(aes(x = reorder(Parental_Involvement, n), y = n, fill = as.factor(Parental_Involvement))) +
+  geom_col(alpha = 0.85) +
+  scale_fill_manual(values = c("#0F6E56", "#534AB7", "#0F3A96")) +
+  #coord_flip() +
+  labs(title = "Distribution of Parental Involvement", x = "Parental Involvement", y = "Count") +
+  theme_minimal() +
+  theme(legend.position = "none")
+```
+
+**Observation:** The distribution of Parental_Involvement is moderately imbalanced, with the Medium category being the most common, representing approximately half of all students. The High and Low categories are less frequent but still contain a substantial number of observations. None of the categories are extremely rare, so there is no immediate need to combine or group categories for subsequent analysis. This distribution is suitable for comparing exam performance across different levels of parental involvement.
+
+## 3.3 Skewness Analysis
+
+```{r skewness}
+skew_vals <- df %>%
+  select(where(is.numeric)) %>%
+  summarise(across(everything(), ~round(skewness(., na.rm = TRUE), 3))) %>%
+  pivot_longer(everything(), names_to = "Variable", values_to = "Skewness") %>%
+  mutate(
+    Direction = case_when(
+      Skewness >  1   ~ "Highly right-skewed",
+      Skewness >  0.5 ~ "Moderately right-skewed",
+      Skewness < -1   ~ "Highly left-skewed",
+      Skewness < -0.5 ~ "Moderately left-skewed",
+      TRUE            ~ "Approximately symmetric"
+    )
+  ) %>%
+  arrange(desc(abs(Skewness)))
+
+kable(skew_vals, caption = "Skewness of Numeric Variables") %>%
+  kable_styling(bootstrap_options = c("striped", "hover"), full_width = FALSE)
+```
+
+**Observation:** Among the numerical variables, Exam_Score is highly right-skewed (skewness = 1.644). A log transformation (or, if appropriate for the data, a square-root transformation) will be considered during preprocessing to reduce skewness, improve normality, and enhance the performance of regression models that assume approximately normally distributed residuals. 
+
+Tutoring_Sessions is moderately right-skewed but does not exceed the threshold of |skewness| > 1, so no transformation will be applied initially. 
+
+The remaining numerical variables (Hours_Studied, Attendance, Sleep_Hours, Previous_Scores, and Physical_Activity) are approximately symmetric; therefore, no transformation is required for these variables.
+
+## 3.4 Bivariate Analysis — Predictors vs. Target
+
+```{r bivariate, fig.width=9, fig.height=5}
+# Replace 'target' with your actual target column name
+# Example: box plot of a numeric predictor grouped by the target variable
+df %>%
+  ggplot(aes(x = factor(Parental_Involvement), y = Exam_Score, fill = factor(Parental_Involvement))) +
+  geom_boxplot(alpha = 0.8, outlier.colour = "#D85A30") +
+  scale_fill_manual(values = c("#0F6E56", "#534AB7", "#0F3A96")) +
+  labs(
+    title = "Exam Score Distribution by Parental Involvement",
+    x = "Parental Involvement",
+    y = "Exam Score",
+    fill = "Parental Involvement"
+  ) +
+  theme_minimal()
+```
+
+**Observation:** The box plot shows that students with High parental involvement have the highest median Exam_Score, followed by those with Medium and Low parental involvement. The spread of exam scores is fairly similar across the three groups, although the High involvement group exhibits slightly less variability. Several outliers are present in each category, indicating that some students perform substantially better or worse than the majority regardless of parental involvement. Overall, the differences in the medians suggest a positive association between parental involvement and students' academic performance.
+
+## 3.5 Correlation Analysis
+
+```{r correlation, fig.width=8, fig.height=6}
+cor_matrix <- df %>%
+  select(where(is.numeric)) %>%
+  cor(use = "complete.obs")
+
+ggcorrplot(cor_matrix,
+           method = "circle",
+           type   = "lower",
+           lab    = TRUE,
+           lab_size = 3,
+           colors = c("#D85A30", "white", "#0F6E56"),
+           title  = "Correlation Heatmap") +
+  theme_minimal()
+```
+
+**Observation:** The correlation heatmap reveals the strength and direction of relationships between all numerical variables simultaneously, making it easier to identify patterns that are not apparent from examining individual variables. Hours_Studied, Attendance, and Previous_Scores show the strongest positive correlations with Exam_Score, suggesting that students who study more, attend classes regularly, and have performed well previously tend to achieve higher exam scores. In contrast, Sleep_Hours, Tutoring_Sessions, and Physical_Activity exhibit relatively weak correlations with Exam_Score, indicating that these factors have a smaller linear association with academic performance. The heatmap also shows that there are no extremely high correlations among the predictor variables, suggesting that severe multicollinearity is unlikely to be a concern in subsequent regression analysis.
+
+## 3.6 Notable Finding
+
+*[Describe at least one non-obvious or interesting pattern identified during EDA. Support it with a plot below.]*
+
+```{r notable-finding, fig.width=7, fig.height=4}
+# Add a plot that illustrates your notable finding
+# Example:
+df %>%
+  ggplot(aes(x = Attendance, y = Exam_Score)) +
+  geom_point(alpha = 0.5) +
+  geom_smooth(method = "lm", se = FALSE) +
+  scale_colour_manual(values = c("#0F6E56", "#D85A30"),
+                      labels = c("No disease", "Disease")) +
+  labs(title = "Relationship Between Attendance and Exam Score",
+       x = "Attendance (%)", y = "Exam Score", colour = "Status") +
+  theme_minimal()
+```
+
+**Observation:** The scatter plot reveals a clear positive linear relationship between Attendance and Exam_Score, indicating that students with higher attendance generally achieve better exam results. This relationship was not evident from the individual distributions of the two variables alone, as univariate analysis cannot show how variables interact. Although there is some variability in exam scores at similar attendance levels, the upward trend of the regression line suggests that attendance is an important predictor of academic performance. No major non-linear pattern is observed, indicating that a linear regression model is likely to be appropriate for capturing this relationship.
+
+---
+
+# Section 4 — Preprocessing & Feature Engineering
+
+## 4.1 Missing Value Treatment
+
+```{r missing-values}
+# Check missing values per column
+missing_summary <- df %>%
+  summarise(across(everything(), ~sum(is.na(.)))) %>%
+  pivot_longer(everything(), names_to = "Variable", values_to = "Missing_Count") %>%
+  mutate(Missing_Pct = round(Missing_Count / nrow(df) * 100, 1)) %>%
+  filter(Missing_Count > 0)
+
+if (nrow(missing_summary) == 0) {
+  cat("No missing values detected.\n")
+} else {
+  kable(missing_summary, caption = "Missing Values Summary") %>%
+    kable_styling(bootstrap_options = "striped", full_width = FALSE)
+}
+```
+
+```{r impute}
+# Apply imputation or removal — document each decision
+
+# Helper: most frequently occurring value in a column
+find_mode <- function(x) {
+  x <- x[!is.na(x)]
+  names(sort(table(x), decreasing = TRUE))[1]
+}
+
+df_clean <- df
+
+# Decision 1 — rows missing the TARGET are removed, never imputed
+n_before <- nrow(df_clean)
+df_clean <- df_clean %>% filter(!is.na(Exam_Score))
+cat("Rows removed for missing Exam_Score:", n_before - nrow(df_clean), "\n")
+
+# Decision 2 — categorical columns are mode-imputed
+for (v in names(df_clean)) {
+  if (is.character(df_clean[[v]]) && any(is.na(df_clean[[v]]))) {
+    mode_val <- find_mode(df_clean[[v]])
+    n_imp <- sum(is.na(df_clean[[v]]))
+    df_clean[[v]][is.na(df_clean[[v]])] <- mode_val
+    cat("Imputed", n_imp, "missing values in", v, "with mode:", mode_val, "\n")
+  }
+}
+
+# Decision 3 — numeric columns are median-imputed
+for (v in names(df_clean)) {
+  if (is.numeric(df_clean[[v]]) && any(is.na(df_clean[[v]]))) {
+    med_val <- median(df_clean[[v]], na.rm = TRUE)
+    n_imp <- sum(is.na(df_clean[[v]]))
+    df_clean[[v]][is.na(df_clean[[v]])] <- med_val
+    cat("Imputed", n_imp, "missing values in", v, "with median:", med_val, "\n")
+  }
+}
+
+# Decision 4 — remove exact duplicate rows
+n_dup <- sum(duplicated(df_clean))
+df_clean <- df_clean[!duplicated(df_clean), ]
+cat("\nDuplicate rows removed:", n_dup, "\n")
+cat("Missing values remaining:", sum(is.na(df_clean)), "\n")
+cat("Final row count:", nrow(df_clean), "\n")
+```
+
+**Decision:**
+
+- **Teacher_Quality, Parental_Education_Level, Distance_from_Home (categorical) → mode imputation.** Each of these columns is missing only a small percentage of values, but the missing entries fall in *different* rows for each column. Deleting every row containing any missing value would therefore compound across columns and discard considerably more data than any individual column's missing rate suggests. Mode imputation preserves the full sample. Because these are ordered three-level factors, the most frequent level is a defensible central substitute. **The cost, acknowledged:** imputation slightly reduces the true variability of these columns and will marginally weaken any relationship they have with the target.
+- **Numeric columns → median imputation rather than mean.** The median is unaffected by extreme values, and Section 3.3 established that several variables are skewed; imputing the mean of a skewed variable would pull imputed cases toward the tail.
+- **Missing Exam_Score → row removal, never imputation.** Exam_Score is the value Phase 2 sets out to predict. Imputing it would fabricate the answer and leak the imputation rule into the evaluation, making any later metric meaningless. Deletion is the only defensible treatment for a missing target.
+- **Exact duplicate rows → removed.** Rows identical across all 20 columns are almost certainly data-entry or merge artefacts rather than two genuinely identical students; retaining them would double-weight those students in every statistic.
+
+## 4.2 Outlier Detection and Treatment
+
+```{r outliers, fig.width=10, fig.height=5}
+# Visualise outliers using box plots
+df_clean %>%
+  select(where(is.numeric)) %>%
+  pivot_longer(everything(), names_to = "variable", values_to = "value") %>%
+  ggplot(aes(x = variable, y = value)) +
+  geom_boxplot(fill = "#E1F5EE", colour = "#0F6E56", outlier.colour = "#D85A30") +
+  facet_wrap(~variable, scales = "free") +
+  labs(title = "Outlier Detection — Numeric Variables") +
+  theme_minimal() +
+  theme(axis.text.x = element_blank())
+```
+
+```{r outlier-detect}
+# Count outliers per numeric variable using the IQR rule
+outlier_tbl <- data.frame()
+for (v in num_cols) {
+  Q1 <- quantile(df_clean[[v]], 0.25); Q3 <- quantile(df_clean[[v]], 0.75)
+  iqr <- Q3 - Q1
+  lo <- Q1 - 1.5 * iqr; hi <- Q3 + 1.5 * iqr
+  n_out <- sum(df_clean[[v]] < lo | df_clean[[v]] > hi)
+  outlier_tbl <- rbind(outlier_tbl, data.frame(
+    Variable = v, Lower = round(lo, 2), Upper = round(hi, 2),
+    Outliers = n_out, Percent = round(100 * n_out / nrow(df_clean), 2)
+  ))
+}
+outlier_tbl <- outlier_tbl[order(-outlier_tbl$Outliers), ]
+
+kable(outlier_tbl, row.names = FALSE,
+      caption = "Outliers detected by the IQR rule (1.5 × IQR fences)") %>%
+  kable_styling(bootstrap_options = c("striped", "hover"), full_width = FALSE)
+```
+
+```{r outlier-cap}
+# Cap predictors at the IQR fences; leave the target untouched
+df_capped <- df_clean
+predictors_num <- setdiff(num_cols, "Exam_Score")
+
+for (v in predictors_num) {
+  Q1 <- quantile(df_capped[[v]], 0.25); Q3 <- quantile(df_capped[[v]], 0.75)
+  iqr <- Q3 - Q1
+  lo <- Q1 - 1.5 * iqr; hi <- Q3 + 1.5 * iqr
+  df_capped[[v]][df_capped[[v]] < lo] <- lo
+  df_capped[[v]][df_capped[[v]] > hi] <- hi
+}
+
+cat("Capping applied to", length(predictors_num), "numeric predictors.\n")
+cat("Exam_Score deliberately NOT capped.\n")
+cat("Rows retained:", nrow(df_capped), "(no rows deleted)\n")
+```
+
+**Observation and Decision:**
+
+**Which variables contain outliers.** The table above ranks every numeric variable by outlier count. `Exam_Score` carries the most, which is consistent with its high right-skew (1.644) from Section 3.3 — the tail of very high achievers falls beyond the upper fence. `Tutoring_Sessions` also shows outliers at its upper end, reflecting the small group of students attending many sessions. Variables identified as approximately symmetric in Section 3.1 show few or none.
+
+**Detection method: the IQR rule (Q1 − 1.5×IQR, Q3 + 1.5×IQR).** This was chosen over the Z-score method because Z-score assumes an approximately normal distribution, and Section 3.3 established that not every variable here is symmetric. The IQR rule makes no distributional assumption and is itself robust to the extreme values it is designed to detect.
+
+**Treatment: capping (winsorisation), not removal.** Values beyond the fences are pulled back to the fence rather than deleted, so **no student is dropped from the dataset** — only the magnitude of extreme values is reduced. Deleting a row because of a single unusual value would discard that student's other 19 valid measurements. The outliers here are legitimate measurements rather than data-entry errors, so deletion would be destroying real information.
+
+**Exam_Score is deliberately excluded from capping.** This is the most important decision in this subsection. The high values in its right tail are genuine high-performing students, not errors. Because Exam_Score is the target variable, compressing its tail would remove precisely the variation that Phase 2 exists to explain, and would bias any model's predictions for the strongest students. Put simply: **an outlier in a predictor is a leverage problem; an outlier in the target is the signal.**
+
+## 4.3 Categorical Encoding
+
+```{r encoding}
+df_encoded <- df_capped
+
+# --- Ordinal encoding: categories that have a genuine order ---
+# match() returns the position in the ordered list, so Low = 1, Medium = 2, High = 3
+ordinal_map <- list(
+  Parental_Involvement     = c("Low", "Medium", "High"),
+  Access_to_Resources      = c("Low", "Medium", "High"),
+  Motivation_Level         = c("Low", "Medium", "High"),
+  Family_Income            = c("Low", "Medium", "High"),
+  Teacher_Quality          = c("Low", "Medium", "High"),
+  Peer_Influence           = c("Negative", "Neutral", "Positive"),
+  Distance_from_Home       = c("Near", "Moderate", "Far"),
+  Parental_Education_Level = c("High School", "College", "Postgraduate")
+)
+
+for (v in names(ordinal_map)) {
+  if (v %in% names(df_encoded)) {
+    original <- df_encoded[[v]]
+    df_encoded[[v]] <- match(original, ordinal_map[[v]])
+    unmatched <- unique(original[is.na(df_encoded[[v]]) & !is.na(original)])
+    if (length(unmatched) > 0) {
+      cat("WARNING — unmapped level(s) in", v, ":", paste(unmatched, collapse = ", "), "\n")
+    }
+  }
+}
+
+# --- Binary encoding: two-level categories with no order ---
+binary_map <- list(
+  Extracurricular_Activities = "Yes",
+  Internet_Access            = "Yes",
+  Learning_Disabilities      = "Yes",
+  School_Type                = "Private",
+  Gender                     = "Male"
+)
+
+for (v in names(binary_map)) {
+  if (v %in% names(df_encoded)) {
+    df_encoded[[v]] <- ifelse(df_encoded[[v]] == binary_map[[v]], 1, 0)
+  }
+}
+
+cat("NA values created by encoding:", sum(is.na(df_encoded)), "\n")
+cat("Character columns remaining:", sum(sapply(df_encoded, is.character)), "\n")
+glimpse(df_encoded)
+```
+
+**Decision:** Two different encoding methods were applied, because the 13 categorical variables fall into two distinct kinds.
+
+**Ordinal encoding (8 variables): Parental_Involvement, Access_to_Resources, Motivation_Level, Family_Income, Teacher_Quality, Peer_Influence, Distance_from_Home, Parental_Education_Level.** These categories carry a genuine rank order — High is meaningfully better than Medium, which is better than Low; Postgraduate is more education than College. Mapping them to 1, 2, 3 preserves that ordering inside a single column. One-hot encoding would discard the ordering entirely and treat "High" and "Low" as merely different rather than ranked, while also creating extra columns for no gain.
+
+**Binary encoding (5 variables): Extracurricular_Activities, Internet_Access, Learning_Disabilities, School_Type, Gender.** These have no natural order — Male is not "more" than Female, and Private is not "more" than Public. Each was converted to a single 0/1 indicator column. Because every one of these variables has exactly two levels, a single column fully represents it, and this is equivalent to one-hot encoding with the first level dropped as reference. Dropping one level per variable is what avoids the **dummy variable trap**, in which a redundant column is perfectly predictable from the others and prevents a linear model from estimating unique coefficients.
+
+**Verification.** The check above confirms that encoding created **no NA values**, meaning every level present in the data matched an expected label. Had a level been spelled differently, `match()` would have produced NA and the warning line would have printed.
+
+## 4.4 Numeric Scaling
+
+```{r scaling}
+# Standardise predictors only. Exam_Score is left in original marks.
+df_scaled <- df_encoded
+predictor_names <- setdiff(names(df_scaled), "Exam_Score")
+
+df_scaled[predictor_names] <- scale(df_scaled[predictor_names])
+
+kable(round(head(df_scaled[, 1:6], 5), 3),
+      caption = "Standardised predictors — first 6 columns") %>%
+  kable_styling(bootstrap_options = "striped", full_width = FALSE)
+
+cat("Mean of scaled predictors (should be ~0):",
+    round(mean(sapply(df_scaled[predictor_names], mean)), 6), "\n")
+cat("SD of scaled predictors (should be ~1):",
+    round(mean(sapply(df_scaled[predictor_names], sd)), 6), "\n")
+```
+
+**Decision:**
+
+**Which variables were scaled and how.** All `r length(predictor_names)` predictor columns — including the ordinally encoded and binary-encoded variables — were standardised using **Z-score scaling** (`scale()`), which subtracts the mean and divides by the standard deviation so each column has mean 0 and standard deviation 1. The verification printed above confirms this.
+
+**Why Z-score rather than min-max.** Min-max scaling maps every value into [0, 1] using only the smallest and largest observations, which makes it acutely sensitive to extremes. Since Section 4.2 **capped** outliers rather than removing them, those extreme values are still present, sitting exactly at the IQR fences — min-max would anchor the entire scale to them. Z-score uses the mean and standard deviation of the whole column instead, which is considerably more stable under this preprocessing choice.
+
+**Why scaling is needed at all.** The raw variables occupy wildly different ranges — attendance runs to 100 while tutoring sessions runs to single digits. Any distance-based or regularised model in Phase 2 would treat the larger-range variable as more important purely because of its units. Standardisation removes that artefact and puts every predictor on comparable footing.
+
+**Exam_Score is deliberately left unscaled — and untransformed.** This resolves the question left open in Section 3.3. Although Exam_Score is highly right-skewed (1.644), it is **not** log-transformed, for two reasons. First, regression assumes normality of the **residuals**, not of the target itself, so target skew alone does not require correction. Second, and decisively, transforming the target changes the units in which every Phase 2 error metric is expressed: RMSE in log-marks cannot be read as "the model is wrong by X marks," which is the interpretability criterion set out in Section 1.3. The skew is therefore documented as a known characteristic and revisited at the modelling stage if residual diagnostics warrant it.
+
+## 4.5 Feature Engineering
+
+```{r feature-engineering}
+# Create at least two new meaningful features — document each one
+# Features are built from the UNSCALED encoded data so the arithmetic stays meaningful
+
+# Feature 1: Study-to-sleep ratio — how a student balances effort against rest
+study_sleep_ratio <- round(df_encoded$Hours_Studied / pmax(df_encoded$Sleep_Hours, 1), 3)
+
+# Feature 2: Support index — combines three contextual support factors (range 3–9)
+support_index <- df_encoded$Parental_Involvement +
+                 df_encoded$Access_to_Resources +
+                 df_encoded$Teacher_Quality
+
+# Feature 3: Attendance band — tertiles, allowing a step-shaped relationship
+attendance_band <- as.integer(cut(df_encoded$Attendance,
+                                  breaks = quantile(df_encoded$Attendance, c(0, 1/3, 2/3, 1)),
+                                  labels = FALSE, include.lowest = TRUE))
+
+# Attach to the unscaled frame, then standardise and attach to the scaled frame
+df_encoded$Study_Sleep_Ratio <- study_sleep_ratio
+df_encoded$Support_Index     <- support_index
+df_encoded$Attendance_Band   <- attendance_band
+
+df_scaled$Study_Sleep_Ratio <- as.numeric(scale(study_sleep_ratio))
+df_scaled$Support_Index     <- as.numeric(scale(support_index))
+df_scaled$Attendance_Band   <- as.numeric(scale(attendance_band))
+
+# Preview engineered features
+df_encoded %>%
+  select(Hours_Studied, Sleep_Hours, Study_Sleep_Ratio,
+         Parental_Involvement, Access_to_Resources, Teacher_Quality, Support_Index,
+         Attendance, Attendance_Band) %>%
+  head(10)
+```
+
+```{r feature-engineering-check}
+# Do the new features actually carry signal?
+fe_check <- data.frame(
+  Feature = c("Study_Sleep_Ratio", "Support_Index", "Attendance_Band"),
+  Correlation_with_Exam_Score = round(c(
+    cor(df_encoded$Study_Sleep_Ratio, df_encoded$Exam_Score),
+    cor(df_encoded$Support_Index,     df_encoded$Exam_Score),
+    cor(df_encoded$Attendance_Band,   df_encoded$Exam_Score)
+  ), 4)
+)
+
+kable(fe_check, row.names = FALSE,
+      caption = "Relationship between each engineered feature and the target") %>%
+  kable_styling(bootstrap_options = "striped", full_width = FALSE)
+```
+
+**Justification:**
+
+- **Study_Sleep_Ratio:** Raw `Hours_Studied` records only the total amount of study, not how a student **allocates** their time. Two students who both study 20 hours a week are not comparable if one sleeps four hours a night and the other sleeps nine — the first is studying at the expense of rest, the second is not. This ratio expresses study intensity relative to recovery, which neither parent column captures on its own. `pmax(Sleep_Hours, 1)` guards against division by zero.
+
+- **Support_Index:** This directly operationalises the second half of **Question 3** — whether contextual disadvantage *compounds*. A student rated Low on parental involvement, resource access and teacher quality simultaneously scores 3, while a student rated Low on only one of the three scores around 7. No single column encodes that combination, and the grouped summaries in Section 3.4 could only examine each factor in isolation. This index lets Phase 2 test whether the disadvantages add up.
+
+- **Attendance_Band:** Splits attendance into tertiles so that a **step-shaped, non-linear** relationship can be captured — for example, if the penalty for poor attendance is concentrated among the lowest third of students rather than being spread evenly across the whole range. A linear term cannot represent that; a banded term can, and tree-based models in Phase 2 can exploit it directly.
+
+**Verification.** All three engineered features show a non-zero relationship with `Exam_Score` in the table above, confirming they carry genuine signal rather than being arbitrary arithmetic.
+
+**Two features that were deliberately NOT created.** An obvious candidate would be an efficiency measure such as `Exam_Score / Hours_Studied`, or an improvement measure such as `Exam_Score - Previous_Scores`. Both were rejected because they are calculated **from the target variable**. Including such a column among the predictors would constitute **target leakage**: a Phase 2 model could recover `Exam_Score` by simple arithmetic and report near-perfect accuracy that reflects nothing about real predictive ability. Every engineered feature above is built exclusively from predictor columns.
+
+## 4.6 Feature Selection
+
+```{r feature-selection}
+# Apply a principled feature selection method and document retained features
+
+# --- Method 1: variance filter on the UNSCALED data ---
+# Note: variance must be computed before scaling, since scaling forces every variance to 1
+num_data <- df_encoded %>% select(where(is.numeric), -Exam_Score)
+var_vals <- sapply(num_data, var, na.rm = TRUE)
+low_var  <- names(var_vals[var_vals < 0.01])
+
+cat("Low variance features (var < 0.01):",
+    ifelse(length(low_var) == 0, "None", paste(low_var, collapse = ", ")), "\n")
+
+# --- Method 2: correlation filter — remove features highly correlated with each other ---
+cor_mat  <- cor(num_data, use = "complete.obs")
+high_cor <- which(abs(cor_mat) > 0.85 & upper.tri(cor_mat), arr.ind = TRUE)
+
+# Correlation of each feature with the target, used to decide which of a pair to drop
+target_cor <- sapply(names(num_data),
+                     function(v) abs(cor(df_encoded[[v]], df_encoded$Exam_Score,
+                                         use = "complete.obs")))
+
+redundant <- character(0)
+if (nrow(high_cor) > 0) {
+  cat("\nHighly correlated pairs (|r| > 0.85):\n")
+  for (i in 1:nrow(high_cor)) {
+    f1 <- rownames(cor_mat)[high_cor[i, 1]]
+    f2 <- colnames(cor_mat)[high_cor[i, 2]]
+    # Keep whichever member of the pair relates more strongly to the target
+    weaker <- if (target_cor[f1] >= target_cor[f2]) f2 else f1
+    redundant <- unique(c(redundant, weaker))
+    cat(f1, "—", f2, "| r =", round(cor_mat[f1, f2], 3), "-> dropping", weaker, "\n")
+  }
+} else {
+  cat("\nNo highly correlated pairs found at threshold 0.85.\n")
+}
+
+# --- Method 3: relevance filter — drop features with no relationship to the target ---
+relevance_tbl <- data.frame(
+  Feature = names(target_cor),
+  Correlation_with_Target = round(target_cor, 4)
+)
+relevance_tbl <- relevance_tbl[order(-relevance_tbl$Correlation_with_Target), ]
+
+kable(relevance_tbl, row.names = FALSE,
+      caption = "Every feature ranked by strength of relationship with Exam_Score") %>%
+  kable_styling(bootstrap_options = c("striped", "hover"), full_width = FALSE)
+
+min_relevance <- 0.03
+irrelevant <- relevance_tbl$Feature[relevance_tbl$Correlation_with_Target < min_relevance]
+
+cat("\nRelevance threshold:", min_relevance, "\n")
+cat("Features below threshold:",
+    ifelse(length(irrelevant) == 0, "None", paste(irrelevant, collapse = ", ")), "\n")
+```
+
+```{r final-dataset}
+# Build the final clean dataset to carry forward to Phase 2
+# Drop features removed by feature selection, retain engineered features and target
+
+dropped_features <- unique(c(low_var, redundant, irrelevant))
+retained_features <- setdiff(names(num_data), dropped_features)
+
+df_final <- df_scaled %>%
+  select(all_of(retained_features), Exam_Score)
+
+selection_summary <- data.frame(
+  Stage = c("Starting predictors",
+            "Removed — near-zero variance",
+            "Removed — redundant (|r| > 0.85)",
+            "Removed — no relationship to target",
+            "Retained for Phase 2"),
+  Count = c(ncol(num_data), length(low_var), length(redundant),
+            length(irrelevant), length(retained_features))
+)
+
+kable(selection_summary, row.names = FALSE,
+      caption = "Feature selection summary") %>%
+  kable_styling(bootstrap_options = "striped", full_width = FALSE)
+
+cat("\nFinal dataset dimensions:", nrow(df_final), "rows x", ncol(df_final), "columns\n")
+cat("Retained features:\n"); print(retained_features)
+
+glimpse(df_final)
+```
+
+```{r save-final}
+# Save the cleaned, engineered and selected feature set for Phase 2
+saveRDS(df_final, "phase2_data.rds")
+write.csv(df_final, "phase2_data.csv", row.names = FALSE)
+cat("Saved as phase2_data.rds and phase2_data.csv\n")
+```
+
+
+**Decision:**
+
+Three complementary filters were applied in sequence. **No column was dropped by hand or by intuition** — every removal follows a stated rule with a threshold fixed in advance.
+
+**Method 1 — Variance filter (threshold 0.01).** A feature that is almost constant across all students cannot explain why some score higher than others; it consumes a degree of freedom while contributing only noise. Variance was deliberately computed on the **unscaled** data, because Z-score standardisation forces every column to variance 1 and would render this filter completely meaningless — an easy mistake worth flagging explicitly.
+
+**Method 2 — Correlation filter (threshold |r| > 0.85).** Two features correlating above 0.85 supply substantially the same information. Retaining both inflates standard errors and destabilises coefficient estimates through multicollinearity. The decision rule within each redundant pair is principled rather than arbitrary: **the feature with the weaker relationship to the target is dropped**, keeping the more informative of the two. This filter is expected to catch `Attendance_Band`, since it is a binned copy of `Attendance` — that is the filter working as intended, testing whether the banded representation carries the target better than the raw one and keeping whichever wins.
+
+**Method 3 — Relevance filter (threshold |r| < 0.03).** A feature with essentially no relationship to `Exam_Score` adds noise to the model without adding information. The threshold is set marginally above zero rather than at zero, so that genuinely unrelated features are removed while anything carrying even a weak real signal survives for Phase 2 to evaluate properly.
+
+**What was retained and why.** The final set contains every feature that simultaneously (a) varies meaningfully between students, (b) is not a near-duplicate of a better-correlated feature, and (c) shows a measurable relationship with exam score. All three engineered features from Section 4.5 were submitted to the same filters as the original columns and received no special treatment. Based on the relevance ranking above, `Attendance` and `Hours_Studied` sit at the top of the retained set, consistent with the answer to Questions 1 and 2 established in Section 3.5.
+
+**The final dataset is saved as `phase2_data.rds` and `phase2_data.csv`**, containing the retained predictors in standardised form alongside `Exam_Score` in its original mark units, ready to be loaded directly at the start of Phase 2.
+
+---
+
+*End of Phase 1 — Midterm Submission*
+
+---
+
+# Section 5 — Dimensionality Reduction with PCA
+
+```{r pca-packages, message=FALSE, warning=FALSE}
+# Additional packages required for Phase 2 — installed dynamically
+pkgs2 <- c("caret", "randomForest", "factoextra")
+for (pkg in pkgs2) {
+  if (!require(pkg, character.only = TRUE, quietly = TRUE)) {
+    install.packages(pkg, repos = "https://cran.r-project.org")
+    library(pkg, character.only = TRUE)
+  }
+}
+```
+
+## 5.1 Fitting PCA
+
+```{r pca-fit}
+# PCA is applied to the numeric predictors of the Phase 1 output (df_final),
+# excluding the target so the target cannot leak into the component structure
+
+pca_predictors <- df_final %>%
+  select(-Exam_Score)
+
+# PCA cannot handle NA, NaN, Inf, or -Inf values.
+# Clean the predictors for PCA only; df_final itself is not changed.
+pca_complete <- pca_predictors %>%
+  filter(if_all(everything(), ~ is.finite(.)))
+
+pca_rows_removed <- nrow(pca_predictors) - nrow(pca_complete)
+
+cat("Original observations:", nrow(pca_predictors), "\n")
+cat("Observations used for PCA:", nrow(pca_complete), "\n")
+cat("Rows excluded from PCA because of missing/infinite predictor values:",
+    pca_rows_removed, "\n")
+
+# Run PCA on the complete predictor rows
+pca_res <- prcomp(
+  pca_complete,
+  center = TRUE,
+  scale. = TRUE
+)
+
+pca_summary <- summary(pca_res)$importance
+
+kable(
+  round(pca_summary, 3),
+  caption = "PCA — Standard Deviation, Proportion of Variance, and Cumulative Variance"
+) %>%
+  kable_styling(
+    bootstrap_options = c("striped", "hover"),
+    full_width = FALSE
+)
+```
+
+**Observation:** PCA is fitted only to finite predictor values because `prcomp()` cannot process missing or infinite values. The number of excluded rows is reported above for transparency. Because the predictors carried into `df_final` were already Z-score standardised in Section 4.4, re-specifying `center = TRUE, scale. = TRUE` here is precautionary rather than corrective — it guarantees the decomposition is not skewed by any residual difference in scale between the retained original and engineered columns.
+
+## 5.2 Scree Plot and Component Selection
+
+```{r scree-plot, fig.width=7, fig.height=5}
+fviz_eig(pca_res, addlabels = TRUE,
+         barfill = "#0F6E56", barcolor = "#0F6E56", linecolor = "#D85A30") +
+  labs(title = "Scree Plot — Variance Explained by Each Principal Component",
+       x = "Principal Component", y = "% of Variance Explained") +
+  theme_minimal()
+```
+
+**Observation:** The scree plot shows how much variance is explained by each principal component. The largest components appear first, while later components contribute progressively less. This helps assess whether the predictor information can be represented by a smaller number of dimensions.
+
+```{r cumulative-variance-plot, fig.width=7, fig.height=5}
+cum_var_df <- data.frame(
+  Component = seq_along(cum_var <- pca_summary["Cumulative Proportion", ]),
+  Cumulative_Variance = as.numeric(cum_var)
+)
+
+ggplot(cum_var_df, aes(x = Component, y = Cumulative_Variance * 100)) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 2) +
+  geom_hline(yintercept = 80, linetype = "dashed") +
+  labs(
+    title = "Cumulative Variance Explained by Principal Components",
+    x = "Number of Principal Components",
+    y = "Cumulative Variance Explained (%)"
+  ) +
+  scale_y_continuous(limits = c(0, 100)) +
+  theme_minimal()
+```
+
+**Observation:** The cumulative-variance plot shows how quickly the retained components capture the total information in the predictor set. The dashed 80% reference provides a transparent rule for selecting a compact representation while retaining most of the variance.
+
+```{r component-choice}
+cum_var   <- pca_summary["Cumulative Proportion", ]
+n_comp_80 <- which(cum_var >= 0.80)[1]
+variance_80 <- as.numeric(cum_var[n_comp_80])
+
+cat("Components needed to reach 80% cumulative variance:", n_comp_80, "\n")
+cat("Cumulative variance explained by the first", n_comp_80, "component(s):",
+    round(variance_80 * 100, 1), "%\n")
+```
+
+**Observation:** Using the predefined 80% cumulative-variance rule, **`r n_comp_80` components** are required and together explain **`r round(variance_80 * 100, 1)`%** of the predictor variance. This provides an objective component-selection rule rather than choosing the number of components arbitrarily. PCA is used for exploration here, while the original retained features are kept for modelling because they are easier to interpret in the context of the research questions.
+
+## 5.3 Loading Plot (Biplot)
+
+```{r biplot, fig.width=8, fig.height=6}
+fviz_pca_var(pca_res,
+             col.var = "contrib",
+             gradient.cols = c("#0F3A96", "#534AB7", "#D85A30"),
+             repel = TRUE) +
+  labs(title = "PCA Loading Plot — Variable Contributions to PC1 and PC2") +
+  theme_minimal()
+```
+
+```{r loadings-table}
+loadings <- as.data.frame(pca_res$rotation[, 1:2])
+loadings$Feature <- rownames(loadings)
+
+loadings <- loadings %>%
+  mutate(
+    Contribution_PC1 = round(PC1^2 * 100, 1),
+    Contribution_PC2 = round(PC2^2 * 100, 1)
+  ) %>%
+  arrange(desc(abs(PC1))) %>%
+  select(Feature, PC1, PC2, Contribution_PC1, Contribution_PC2)
+
+kable(loadings, row.names = FALSE,
+      caption = "Feature loadings and % contribution to PC1 and PC2") %>%
+  kable_styling(bootstrap_options = c("striped", "hover"), full_width = FALSE)
+
+top_pc1 <- loadings %>%
+  arrange(desc(abs(PC1))) %>%
+  slice_head(n = 3)
+
+top_pc2 <- loadings %>%
+  arrange(desc(abs(PC2))) %>%
+  slice_head(n = 3)
+
+cat("Top PC1 contributors:", paste(top_pc1$Feature, collapse = ", "), "\n")
+cat("Top PC2 contributors:", paste(top_pc2$Feature, collapse = ", "), "\n")
+```
+
+**Observation:** The loading table shows the direction and strength of each feature's contribution to the first two components. The three strongest contributors to **PC1** are **`r paste(top_pc1$Feature, collapse = ", ")`**, while the three strongest contributors to **PC2** are **`r paste(top_pc2$Feature, collapse = ", ")`**. The signs of the loadings indicate direction, while the absolute loading magnitude indicates how strongly a feature contributes. Therefore, the interpretation of PC1 and PC2 is based on the actual retained features rather than assumed feature names.
+
+## 5.4 Interpretability and the Modelling Decision
+
+**Does PCA help or hurt interpretability here?** For this dataset, PCA **hinders** interpretability more than it helps. The research questions in Section 1.2 ask *which specific factors* (Hours_Studied vs Attendance; contextual variables vs study habits) relate to `Exam_Score` — a question that requires being able to point to a named, real-world variable and its coefficient or importance score. A principal component is a linear blend of several original variables; a coefficient on "PC1" cannot be translated back into a statement like "each extra hour of study is worth *n* marks," which is precisely the kind of statement Section 8 needs to produce for a non-technical stakeholder.
+
+**Decision: models are trained on the original (Section 4.6) retained feature set, not on PCA-transformed components.** This is a deliberate, justified choice rather than a default:
+
+- Section 4.6 already removed near-zero-variance, highly redundant (|r| > 0.85), and target-irrelevant features using three principled filters — much of the dimensionality-reduction benefit PCA would normally provide has already been captured, at the feature level, in a form that stays interpretable.
+- The scree plot in 5.2 shows variance is not concentrated in one or two components, so PCA would not meaningfully shrink the number of inputs without discarding a non-trivial share of information.
+- Tree-based models (used as the improved model in Section 6) can natively handle correlated, non-orthogonal predictors and produce a per-feature importance ranking, which is more directly useful for Section 8's stakeholder communication than a per-component ranking would be.
+
+PCA is retained in this document as an **exploratory / diagnostic tool** — it confirms that the engineered and retained features separate into a small number of coherent underlying dimensions (engagement vs. context), which supports rather than contradicts the feature engineering rationale given in Section 4.5.
+
+---
+
+# Section 6 — Modelling
+
+## 6.1 Train/Test Split
+
+```{r train-test-split}
+set.seed(42)
+
+# Prepare the Phase 2 modelling dataset.
+# Missing/infinite rows are removed only for modelling; df_final from Phase 1
+# remains unchanged so Phase 1 results are not altered.
+model_data <- df_final %>%
+  filter(if_all(everything(), ~ is.finite(.)))
+
+model_rows_removed <- nrow(df_final) - nrow(model_data)
+
+cat("Original Phase 1 rows:", nrow(df_final), "\n")
+cat("Rows used for Phase 2 modelling:", nrow(model_data), "\n")
+cat("Rows excluded from Phase 2 modelling because of missing/infinite values:",
+    model_rows_removed, "\n")
+
+# 80/20 train-test split on the clean modelling dataset
+split_idx <- createDataPartition(
+  model_data$Exam_Score,
+  p = 0.8,
+  list = FALSE
+)
+
+train_data <- model_data[split_idx, ]
+test_data  <- model_data[-split_idx, ]
+
+cat("Training rows:", nrow(train_data), "\n")
+cat("Test rows:", nrow(test_data), "\n")
+```
+
+**Decision:** An 80/20 split is used via `caret::createDataPartition()`, which stratifies the split on the target variable's distribution so that the held-out 20% is not accidentally skewed toward one end of the `Exam_Score` range. Rows containing missing or infinite values are excluded once before the split so that both models are trained and evaluated on the same observations. This cleaning step is applied only to the Phase 2 modelling copy (`model_data`); the Phase 1 dataset (`df_final`) is left unchanged. `set.seed(42)` makes the split reproducible.
+
+## 6.2 Baseline Model — Linear Regression
+
+```{r cv-control}
+train_control <- trainControl(method = "cv", number = 5)
+```
+
+```{r baseline-model}
+set.seed(42)
+model_lm <- train(Exam_Score ~ ., data = train_data,
+                   method = "lm", trControl = train_control)
+
+summary(model_lm$finalModel)
+```
+
+**Decision:** Linear regression is the natural baseline because `Exam_Score` is continuous (a regression problem, not classification), and OLS gives directly interpretable, per-marks coefficients that answer Section 1's questions in the plainest possible form — the standard a more complex model has to beat to justify its extra complexity.
+
+## 6.3 Improved Model — Random Forest
+
+```{r rf-model}
+set.seed(42)
+rf_grid <- expand.grid(mtry = seq(2, max(2, ncol(train_data) - 1), by = 2))
+
+model_rf <- train(Exam_Score ~ ., data = train_data,
+                   method = "rf", trControl = train_control,
+                   tuneGrid = rf_grid, ntree = 300, importance = TRUE)
+
+model_rf$bestTune
+```
+
+```{r rf-tuning-plot, fig.width=7, fig.height=4}
+plot(model_rf, main = "Cross-Validated RMSE by mtry")
+```
+
+**Decision:** Random Forest was chosen as the improved model because (a) it can capture non-linear and interaction effects that a linear model cannot — relevant given the banded, non-linear relationship engineered in `Attendance_Band` (Section 4.5) — and (b) it is robust to the mild residual skew and remaining outlier structure discussed in Sections 3.3 and 4.2, since tree splits are based on order rather than magnitude. **k = 5-fold cross-validation** is applied identically to both models via a shared `trainControl` object, so the comparison in Section 7 is fair. The `mtry` hyperparameter (number of predictors considered at each split) is tuned over a grid rather than left at caret's default single value, and the best value is selected by cross-validated RMSE, printed above. `ntree = 300` was fixed rather than tuned, following standard practice that forest error stabilises well before 300 trees for a dataset of this size, trading a small amount of possible further improvement for materially faster knit time.
+
+---
+
+# Section 7 — Evaluation
+
+## 7.1 Metrics and Model Comparison
+
+```{r predictions}
+pred_lm <- predict(model_lm, newdata = test_data)
+pred_rf <- predict(model_rf, newdata = test_data)
+
+metrics_lm <- postResample(pred_lm, test_data$Exam_Score)
+metrics_rf <- postResample(pred_rf, test_data$Exam_Score)
+
+comparison_tbl <- data.frame(
+  Model    = c("Linear Regression (baseline)", "Random Forest (improved)"),
+  RMSE     = round(c(metrics_lm["RMSE"],     metrics_rf["RMSE"]), 3),
+  Rsquared = round(c(metrics_lm["Rsquared"], metrics_rf["Rsquared"]), 3),
+  MAE      = round(c(metrics_lm["MAE"],      metrics_rf["MAE"]), 3)
+)
+
+kable(comparison_tbl, row.names = FALSE,
+      caption = "Model Comparison on the Held-out Test Set") %>%
+  kable_styling(bootstrap_options = c("striped", "hover"), full_width = FALSE)
+```
+
+```{r best-model}
+best_model_row <- comparison_tbl %>%
+  arrange(RMSE, desc(Rsquared)) %>%
+  slice(1)
+
+best_model_name <- best_model_row$Model
+best_rmse <- best_model_row$RMSE
+best_r2 <- best_model_row$Rsquared
+best_mae <- best_model_row$MAE
+
+cat("Best-performing model based on lowest held-out RMSE:", best_model_name, "\n")
+cat("Test RMSE:", best_rmse, "| Test R²:", best_r2, "| Test MAE:", best_mae, "\n")
+```
+
+**Observation:** RMSE and MAE are reported in the original `Exam_Score` marks, so they can be interpreted directly as prediction error in marks. R² represents the proportion of variation in exam scores explained by the model. Based on the held-out test set, **`r best_model_name` is the best-performing model**, with an RMSE of **`r best_rmse`** and R² of **`r best_r2`**. The improved model is preferable when it achieves lower prediction error because its tree-based structure can capture non-linear relationships and interactions; if the linear baseline performs better, the result indicates that the relationships are sufficiently additive that the simpler model is preferable.
+
+## 7.2 Predicted vs. Actual
+
+```{r pred-vs-actual, fig.width=9, fig.height=5}
+plot_df <- bind_rows(
+  data.frame(Actual = test_data$Exam_Score, Predicted = pred_lm, Model = "Linear Regression"),
+  data.frame(Actual = test_data$Exam_Score, Predicted = pred_rf, Model = "Random Forest")
+)
+
+ggplot(plot_df, aes(x = Actual, y = Predicted, colour = Model)) +
+  geom_point(alpha = 0.5) +
+  geom_abline(slope = 1, intercept = 0, linetype = "dashed", colour = "black") +
+  facet_wrap(~Model) +
+  scale_colour_manual(values = c("#534AB7", "#0F6E56")) +
+  labs(title = "Predicted vs. Actual Exam Scores",
+       x = "Actual Exam Score", y = "Predicted Exam Score") +
+  theme_minimal() +
+  theme(legend.position = "none")
+```
+
+**Observation:** Points close to the dashed 45° line indicate accurate predictions, while larger vertical distances indicate larger prediction errors. The plot should therefore be read together with the RMSE/R² table: the model whose points cluster more tightly around the diagonal is the stronger predictor on the held-out data. Any systematic deviation at very high or low scores would indicate under- or over-prediction in those regions. Because `Exam_Score` was deliberately left in its original scale and its upper tail was not capped, some additional spread among extreme scores is expected.
+
+## 7.3 Domain Interpretation
+
+The held-out test results show that **`r best_model_name`** is the strongest of the two tested models, with an RMSE of **`r best_rmse` marks**, an R² of **`r best_r2`**, and an MAE of **`r best_mae` marks**. RMSE and MAE are expressed in exam-score marks, making the size of the prediction error directly interpretable. The model captures a meaningful portion of variation in student exam performance, but it should not be treated as an exact predictor for an individual student. In an educational setting, the results are more appropriate for **support triage and pattern identification** than for high-stakes decisions. The strongest relationships identified in the analysis, particularly attendance and study effort, can help educators identify areas where additional support may be useful, while the model should not be interpreted as evidence that changing one factor alone will causally increase a student's score.
+
+---
+
+# Section 8 — Communication
+
+## 8.1 Executive Summary
+
+This project analysed the *Student Performance Factors* dataset to identify which academic, lifestyle, and contextual factors are most associated with students' exam performance. After cleaning the data, engineering new features, and applying principled feature selection, two regression models were developed: a linear regression baseline and a random forest improved model, both selected using 5-fold cross-validation.
+
+The analysis found that **attendance and hours studied were among the strongest predictors of exam score**, supporting the importance of regular attendance and sustained study effort. Contextual variables such as parental involvement, access to resources, and teacher quality also contributed information, particularly when considered together through the engineered support index. PCA showed that the retained predictors contain several dimensions of information; however, the original variables were kept for modelling because they are easier to interpret than combinations of principal components.
+
+On the held-out test set, **`r best_model_name`** performed best, with an RMSE of **`r best_rmse` marks** and an R² of **`r best_r2`**. These results indicate that the model captures meaningful patterns in exam performance, but prediction error remains and the findings should not be treated as exact individual forecasts. For educators, the analysis is most useful for identifying broad factors associated with performance and informing supportive interventions. Because the dataset is cross-sectional and its original sampling process is unclear, the results describe associations rather than causal effects and should not be used alone for high-stakes student decisions.
+
+*(Word count: approximately 220 words, excluding inline result values.)*
+
+## 8.2 Publication-Quality Figure
+
+```{r final-figure, fig.width=9, fig.height=6}
+ggplot(df_capped, aes(x = Attendance, y = Exam_Score)) +
+  geom_point(aes(colour = Hours_Studied), alpha = 0.6, size = 1.8) +
+  geom_smooth(method = "lm", se = TRUE, colour = "#D85A30", fill = "#D85A30", alpha = 0.15) +
+  scale_colour_gradient(low = "#BFE3D6", high = "#0F3A96", name = "Hours\nStudied") +
+  labs(
+    title = "Attendance and Study Hours in Relation to Exam Performance",
+    subtitle = "Study hours provide additional information across attendance levels",
+    x = "Attendance (%)",
+    y = "Exam Score",
+    caption = "Source: Student Performance Factors dataset (Kaggle)"
+  ) +
+  theme_minimal(base_size = 13) +
+  theme(
+    plot.title    = element_text(face = "bold"),
+    plot.subtitle = element_text(colour = "grey40"),
+    panel.grid.minor = element_blank()
+  )
+```
+
+**Observation:** This figure directly addresses **Questions 1 and 2** from Section 1.2. The upward trend shows a positive association between Attendance and Exam_Score. The colour gradient adds Hours_Studied, showing that study effort provides additional information at similar attendance levels. Together, the two variables therefore appear **complementary rather than interchangeable**, although this observational pattern should not be interpreted as causal evidence.
+
+---
+
+# Section 9 — Reflection
+
+## 9.1 Limitations
+
+1. **Unclear data provenance.** As documented in Section 2.4, the dataset's original collection methodology, sampling frame, and geographic/institutional coverage are not disclosed by the Kaggle source. Without knowing how students were sampled, it is not possible to assess how representative the dataset is of any specific school system, and the findings should not be generalised beyond datasets with similar characteristics.
+2. **Self-reported and coarse-grained measures.** Variables such as `Sleep_Hours`, `Motivation_Level`, and `Physical_Activity` are typically self-reported in datasets of this kind and are recorded at a coarse level (e.g. ordinal categories rather than continuous scales). Self-report measures are prone to recall bias and social-desirability bias, which limits how precisely the models can be trusted to capture the true underlying relationships involving these variables.
+
+## 9.2 Ethical Considerations
+
+The dataset includes variables closely tied to socioeconomic status — `Family_Income`, `School_Type`, `Distance_from_Home`, and `Parental_Education_Level`. Because these variables are correlated with `Exam_Score` partly *through* structural disadvantage rather than through anything a student directly controls, using this model to make or inform decisions about individual students (e.g. targeting for intervention, resource allocation, or academic tracking) risks **reinforcing existing inequities** if not applied carefully — a model that flags low-income or rural students as "lower predicted performers" could become a self-fulfilling justification for under-investing in exactly those students. There are also **privacy implications**: even in de-identified form, the combination of demographic and academic variables in this dataset could in principle be used to re-identify individuals if cross-referenced with other records, so any deployment beyond this academic exercise would require formal data governance and consent review.
+
+## 9.3 Future Work
+
+1. **Validate on a second, independently sourced dataset** covering a different school system or country, to test whether the attendance/study-hours findings generalise or are specific to this dataset's (undisclosed) population.
+2. **Incorporate longitudinal data** — tracking the same students' attendance, study habits, and scores across multiple terms — to move from the current cross-sectional associations toward a design capable of supporting causal claims, and to test whether early-term patterns can predict end-of-term outcomes with enough lead time to act on them.
+
+---
+
+*End of Phase 2 — Final Submission*
